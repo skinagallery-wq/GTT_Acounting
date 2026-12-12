@@ -15,6 +15,7 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - name: Checkout source
         uses: actions/checkout@v4
@@ -39,7 +40,8 @@ jobs:
       - name: Run widget tests
         run: flutter test
       - name: Build release APK
-        run: flutter build apk --release
+        timeout-minutes: 20
+        run: timeout 18m flutter build apk --release --verbose
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
