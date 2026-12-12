@@ -1,4 +1,7 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 void main() => runApp(const LedgerlyApp());
 
@@ -26,6 +29,15 @@ class Tx {
   final String title, category;
   final double amount;
   final bool income;
+
+  Map<String, dynamic> toJson() => {'title': title, 'category': category, 'amount': amount, 'income': income};
+
+  factory Tx.fromJson(Map<String, dynamic> json) => Tx(
+    json['title'] as String,
+    (json['category'] as String?) ?? 'General',
+    (json['amount'] as num).toDouble(),
+    json['income'] as bool,
+  );
 }
 
 class HomePage extends StatefulWidget {
@@ -36,12 +48,37 @@ class HomePage extends StatefulWidget {
 
 class _HomePageState extends State<HomePage> {
   int tab = 0;
-  final items = <Tx>[
-    Tx('Client payment', 'Sales', 2450, true),
-    Tx('Office supplies', 'Operations', 185, false),
-    Tx('Monthly subscription', 'Software', 79, false),
-    Tx('Project milestone', 'Services', 1280, true),
-  ];
+  List<Tx> items = [];
+  bool loading = true;
+  static const storageKey = 'ledgerly_transactions_v1';
+
+  @override
+  void initState() {
+    super.initState();
+    _loadTransactions();
+  }
+
+  Future<void> _loadTransactions() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(storageKey);
+      final data = raw == null ? <dynamic>[] : jsonDecode(raw) as List<dynamic>;
+      final loaded = data.map((e) => Tx.fromJson(Map<String, dynamic>.from(e as Map))).toList();
+      if (!mounted) return;
+      setState(() { items = loaded; loading = false; });
+    } catch (_) {
+      if (mounted) setState(() => loading = false);
+    }
+  }
+
+  Future<bool> _persistTransactions(List<Tx> next) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final ok = await prefs.setString(storageKey, jsonEncode(next.map((e) => e.toJson()).toList()));
+      if (ok && mounted) setState(() => items = next);
+      return ok;
+    } catch (_) { return false; }
+  }
   double get income => items.where((e) => e.income).fold(0, (a, e) => a + e.amount);
   double get expense => items.where((e) => !e.income).fold(0, (a, e) => a + e.amount);
   String cash(double n) => '\$' + n.toStringAsFixed(2);
@@ -55,7 +92,7 @@ class _HomePageState extends State<HomePage> {
         SizedBox(width: 9),
         Text('Ledgerly', style: TextStyle(fontWeight: FontWeight.w800, letterSpacing: -.5)),
       ]), actions: [IconButton(onPressed: _add, icon: const Icon(Icons.add_circle_outline, color: teal)), const SizedBox(width: 8)]),
-      body: SafeArea(child: AnimatedSwitcher(duration: const Duration(milliseconds: 200), child: pages[tab])),
+      body: SafeArea(child: loading ? const Center(child: CircularProgressIndicator()) : AnimatedSwitcher(duration: const Duration(milliseconds: 200), child: pages[tab])),
       floatingActionButton: tab < 2 ? FloatingActionButton.extended(
         onPressed: _add, backgroundColor: navy, foregroundColor: Colors.white,
         icon: const Icon(Icons.add), label: const Text('New entry')) : null,
@@ -90,7 +127,7 @@ class _HomePageState extends State<HomePage> {
     Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
       const Text('Recent activity', style: TextStyle(fontSize: 18, color: navy, fontWeight: FontWeight.w800)),
       TextButton(onPressed: () => setState(() => tab = 1), child: const Text('View all'))]),
-    ...items.take(4).map(_tile),
+    if (items.isEmpty) const Padding(padding: EdgeInsets.all(20), child: Text('No transactions yet. Tap New entry to add one.', textAlign: TextAlign.center, style: TextStyle(color: Colors.black54))) else ...items.take(4).map(_tile),
     const SizedBox(height: 16),
     Container(padding: const EdgeInsets.all(15), decoration: BoxDecoration(color: const Color(0xFFFFF7E9), borderRadius: BorderRadius.circular(17)),
       child: const Row(children: [Icon(Icons.lightbulb_outline, color: Color(0xFF9A6B25)), SizedBox(width: 10),
@@ -109,7 +146,7 @@ class _HomePageState extends State<HomePage> {
   Widget _transactions() => ListView(key: const ValueKey('entries'), padding: const EdgeInsets.fromLTRB(18, 14, 18, 100), children: [
     const Text('Transactions', style: TextStyle(fontSize: 24, fontWeight: FontWeight.w800, color: navy)),
     const SizedBox(height: 5), const Text('Track money moving in and out of your business.', style: TextStyle(color: Colors.black54)),
-    const SizedBox(height: 18), ...items.map(_tile),
+    const SizedBox(height: 18), if (items.isEmpty) const Text('No transactions recorded yet.', style: TextStyle(color: Colors.black54)) else ...items.map(_tile),
   ]);
 
   Widget _tile(Tx e) => Container(margin: const EdgeInsets.only(bottom: 10), padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
@@ -187,6 +224,10 @@ class _HomePageState extends State<HomePage> {
       )));
     title.dispose();
     amount.dispose();
-    if (value != null && mounted) setState(() => items.insert(0, value));
+    if (value != null && mounted) {
+      final ok = await _persistTransactions([value, ...items]);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(ok ? 'Transaction saved on this device.' : 'Could not save transaction. Try again.')));
+    }
   }
 }
