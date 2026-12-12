@@ -1,8 +1,10 @@
 import type { Metadata } from "next";
 import "./globals.css";
 
+const siteUrl = process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3000";
+
 export const metadata: Metadata = {
-  metadataBase: new URL("https://gttaccounting.com"),
+  metadataBase: new URL(siteUrl),
   title: {
     default: "GTT Accounting | Business Accounting Software",
     template: "%s | GTT Accounting",
