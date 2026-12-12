@@ -1,4 +1,5 @@
 from datetime import datetime, timezone
+from decimal import Decimal
 from sqlalchemy import Boolean, DateTime, ForeignKey, Numeric, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from .db import Base
@@ -51,7 +52,7 @@ class JournalLine(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     entry_id: Mapped[int] = mapped_column(ForeignKey("journal_entries.id", ondelete="CASCADE"), index=True)
     account_id: Mapped[int] = mapped_column(ForeignKey("accounts.id"))
-    debit: Mapped[object] = mapped_column(Numeric(18, 2), default=0)
+    debit: Mapped[Decimal] = mapped_column(Numeric(18, 2), default=0)
     credit: Mapped[object] = mapped_column(Numeric(18, 2), default=0)
     memo: Mapped[str] = mapped_column(String(250), default="")
 
