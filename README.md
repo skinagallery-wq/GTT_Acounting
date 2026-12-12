@@ -6,7 +6,7 @@ Ledgerly is the accounting product in this repository. The repository name remai
 
 - Android client: Flutter application. The current APK is an early interface demo and is not yet connected to this API.
 - Web preview: Next.js product landing page.
-- API: FastAPI with company-scoped authentication and ledger endpoints.
+- API: FastAPI with company-scoped authentication, ledger, contacts, draft sales invoices and reporting endpoints.
 - Database: PostgreSQL via SQLAlchemy.
 - Local development: Docker Compose.
 
@@ -19,9 +19,11 @@ Ledgerly is the accounting product in this repository. The repository name remai
 - Double-entry journal validation using fixed-precision Decimal values.
 - Posted journal entries and reversal entries rather than silent editing.
 - Audit events for registration, posting and reversal.
-- API endpoints for health, identity, accounts, journals and audit history.
+- API endpoints for health, identity, accounts, journals, audit history and trial balance.
+- Customer/supplier contact records scoped to the authenticated company.
+- Draft sales invoices with validated line quantities, unit prices, percentage tax rates and server-calculated totals.
 
-The API currently supports a company's base currency only. It is not yet a complete accounting suite: invoices, bills, contacts, bank reconciliation, tax modules, multi-currency conversion, financial statements, approval workflows, user invitations, MFA, refresh-token rotation and mobile API integration remain to be implemented.
+The API currently supports a company's base currency only. Sales invoices can currently be saved as drafts; invoice posting into the general ledger, purchase bills, payment allocation, bank reconciliation, jurisdiction-specific tax modules, multi-currency conversion, full financial statements, approval workflows, user invitations, MFA, refresh-token rotation and mobile API integration remain to be implemented.
 
 ## Run the API locally
 
