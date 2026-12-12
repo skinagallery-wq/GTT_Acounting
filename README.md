@@ -1,61 +1,54 @@
-# GTT Accounting
+# Ledgerly — Business Accounting Platform
 
-**Bilingual business accounting for Iran and international markets.**
+Ledgerly is the accounting product in this repository. The repository name remains GTT_Acounting; the mobile app is presented as Ledgerly.
 
-GTT Accounting is planned as a secure, multi-company accounting platform with an Android application and web dashboard. The product is designed around a shared accounting core and country-specific localization modules.
+## Components
 
-> Project status: planning and foundation. This repository does not yet contain a production-ready accounting system or installable APK.
+- Android client: Flutter application. The current APK is an early interface demo and is not yet connected to this API.
+- Web preview: Next.js product landing page.
+- API: FastAPI with company-scoped authentication and ledger endpoints.
+- Database: PostgreSQL via SQLAlchemy.
+- Local development: Docker Compose.
 
-## Product goals
+## API foundation currently implemented
 
-- Double-entry bookkeeping with balanced journal entries
-- Company, branch, user, and role management
-- Customers, suppliers, invoices, payments, expenses, and bank accounts
-- Financial statements and management reports
-- Multi-currency transactions with traceable exchange rates
-- Persian (RTL) and English (LTR) user experiences
-- Iran-specific and international localization modules
-- Auditable actions, secure access controls, and backups
+- Company registration and email/password login.
+- Argon2 password hashing and short-lived signed access tokens.
+- Company-scoped account and journal queries.
+- Starter chart of accounts created for each new company.
+- Double-entry journal validation using fixed-precision Decimal values.
+- Posted journal entries and reversal entries rather than silent editing.
+- Audit events for registration, posting and reversal.
+- API endpoints for health, identity, accounts, journals and audit history.
 
-## Planned architecture
+The API currently supports a company's base currency only. It is not yet a complete accounting suite: invoices, bills, contacts, bank reconciliation, tax modules, multi-currency conversion, financial statements, approval workflows, user invitations, MFA, refresh-token rotation and mobile API integration remain to be implemented.
 
-| Layer | Planned technology |
-|---|---|
-| Android application | Flutter |
-| Web dashboard | Next.js |
-| API | Python / FastAPI |
-| Database | PostgreSQL |
-| Background jobs and cache | Redis |
-| File storage | S3-compatible object storage |
-| CI | GitHub Actions |
+## Run the API locally
 
-## Localization strategy
+1. Install Docker Desktop or Docker Engine.
+2. In the backend folder, copy .env.example to .env.
+3. Set a unique random JWT_SECRET (at least 32 characters) and a strong database password.
+4. Run docker compose up --build.
+5. Open http://localhost:8000/docs on the local development machine.
 
-The accounting engine is shared. Country-specific rules are isolated in localization modules.
+The API uses development-only automatic table creation. Production deployment requires versioned database migrations and a reviewed deployment configuration. Never expose the development configuration to the public internet.
 
-- **Iran:** configurable Persian calendar support, IRR / toman display conventions, local tax workflows, and integration points for applicable government systems. Regulatory behavior must be verified before release.
-- **International:** configurable fiscal years, currencies, tax rules, date and number formats, and accounting/reporting policies appropriate to each launch country.
+## Core accounting rules
 
-The application must never assume that one tax rule or accounting policy applies to every country.
+- Every posted journal entry must balance: total debits equal total credits.
+- Monetary values use fixed-precision decimal types.
+- Posted entries are corrected through reversal records rather than silent edits.
+- All business-owned API records are scoped to the authenticated company.
+- AI-assisted extraction and suggestions must remain drafts until reviewed and explicitly approved.
 
-## Security principles
+## Localization and compliance
 
-- Tenant isolation between companies
-- Role-based access control
-- Secure authentication and session management
-- Encryption in transit and at rest
-- Immutable audit history for posted accounting records
-- Reversal/correction workflows instead of silent edits to posted entries
-- Automated backups and restore testing
+The accounting core is country-neutral. Currency, fiscal-year, calendar, tax, invoice and reporting rules are country-specific modules. Iranian tax and statutory workflows, Persian calendar behavior and international compliance integrations require jurisdiction-specific validation by qualified professionals before release. No certification or tax-compliance claim is made.
 
-## AI assistant
+## Release gates
 
-The planned finance assistant can summarize authorized reports, explain variances, and extract draft information from documents. AI-generated entries remain drafts until reviewed and approved by an authorized user. The assistant does not replace a qualified accountant or tax professional.
-
-## Development status
-
-This repository currently contains product and architecture documentation. Features, integrations, compliance claims, and APK builds will be marked complete only after implementation and testing.
+Before production use: mobile/API integration, versioned migrations, MFA and session hardening, rate limiting, database-level tenant isolation, encryption and key management, backup/restore drills, monitoring, penetration testing, legal/privacy review, local tax/accounting validation, and signed Android release management.
 
 ## License
 
-No open-source license has been selected yet. All rights remain with the repository owner unless a license is added.
+No open-source license has been selected. All rights remain with the repository owner unless a license is added.
