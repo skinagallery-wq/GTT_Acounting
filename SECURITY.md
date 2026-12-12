@@ -2,32 +2,37 @@
 
 ## Current status
 
-This repository is an early development foundation. It is **not production-ready** and must not be used to store real customer, employee, bank, tax, or accounting data.
+This repository is an early development foundation. It is **not production-ready** and must not be used to store real customer, employee, bank, tax, or accounting data. Authentication, company-scoped data access, password hashing, balanced journal validation and audit events are being implemented, but deployment hardening and independent review remain release blockers.
 
-The current API has no user authentication, authorization, tenant isolation, durable ledger storage, or production secrets management. The draft-entry validation endpoint is stateless and does not post transactions.
+## Implemented foundation
+
+- Password hashing using Argon2 via pwdlib.
+- Short-lived signed access tokens.
+- Company-scoped database queries in protected API routes.
+- Company-specific chart of accounts.
+- Fixed-precision decimal validation and balanced journal rules.
+- Posted entries are corrected through reversal records rather than silent edits.
+- Audit events for company registration and ledger posting/reversal.
 
 ## Required before handling real data
 
-- Implement verified identity, MFA options, secure password hashing, session expiry, refresh-token rotation, and account recovery.
-- Enforce server-side role and company/tenant authorization on every protected request.
-- Add database-level tenant isolation and automated cross-tenant access tests.
-- Use TLS in transit, managed encryption at rest, secret vaults, and key rotation.
-- Apply rate limits, request size limits, input validation, secure headers, and audit logging.
-- Never log passwords, tokens, full bank details, or unnecessary personal data.
-- Use append-only posted ledger records; corrections must use reversal/adjustment entries.
-- Back up encrypted data and regularly test restoration.
-- Define retention, export, correction, and deletion policies for each launch jurisdiction.
-- Complete threat modeling, dependency scanning, penetration testing, and independent security review.
+- MFA, refresh-token rotation, secure account recovery and rate limiting.
+- Database-level tenant isolation and automated cross-tenant access tests.
+- TLS, managed encryption at rest, secret vaults and key rotation.
+- Production migrations, monitoring, alerting, dependency scanning and security headers.
+- Encrypted backups with tested restoration.
+- Threat modeling, penetration testing and independent security review.
+- Privacy, retention, export and deletion policies for each launch jurisdiction.
 
 ## Financial correctness
 
 - Use fixed-precision decimal arithmetic for all money values.
 - Require each posted journal entry to balance.
-- Record currency, transaction date, posting date, exchange-rate source, and rate timestamp.
+- Record currency and accounting dates.
 - Make posting idempotent to prevent duplicate submissions.
-- Separate draft, approved, and posted states.
+- Separate draft, approved and posted states in the full product.
 - Require explicit human approval for posting and regulated submissions.
 
 ## Privacy and compliance
 
-Compliance requirements vary by country and customer type. Before launch, obtain jurisdiction-specific legal, tax, accounting, and privacy review. Do not advertise certification or regulatory compliance until independently verified.
+Requirements vary by country and customer type. Obtain jurisdiction-specific legal, tax, accounting and privacy review before launch. Do not advertise certification or regulatory compliance until independently verified.
