@@ -20,7 +20,7 @@ export default function Home() {
         <p className="lead">A modern accounting platform for companies that need clarity across invoices, expenses, cash flow and financial reporting — in Iran and beyond.</p>
         <div className="actions">
           <a className="primary" href="#features">Explore the platform <span>↗</span></a>
-          <a className="secondary" href="mailto:hello@gttaccounting.com">Business enquiries</a>
+          <a className="secondary" href="#contact">Business enquiries</a>
         </div>
         <div className="dashboard" aria-label="Illustrative finance dashboard preview">
           <div className="dash-top"><div><b>Financial overview</b><small>Illustrative interface preview · sample data</small></div><span className="period">This quarter⌄</span></div>
@@ -38,7 +38,7 @@ export default function Home() {
         <div className="section-head"><div className="eyebrow">ONE CONNECTED WORKSPACE</div><h2>Financial control,<br /><em>without the complexity.</em></h2></div>
         <div className="feature-grid">{features.map(([title,desc],i)=><article className="feature" key={title}><span className="number">0{i+1}</span><h3>{title}</h3><p>{desc}</p></article>)}</div>
       </section>
-      <section className="closing wrap"><div><div className="eyebrow">BUILT FOR GROWING BUSINESSES</div><h2>From daily transactions<br />to better decisions.</h2><p>GTT Accounting is being developed with a shared accounting core and country-specific localization.</p></div><a className="primary" href="mailto:hello@gttaccounting.com">Contact the team ↗</a></section>
+      <section className="closing wrap" id="contact"><div><div className="eyebrow">BUILT FOR GROWING BUSINESSES</div><h2>From daily transactions<br />to better decisions.</h2><p>GTT Accounting is being developed with a shared accounting core and country-specific localization.</p></div><a className="primary" href="#features">Explore features ↗</a></section>
       <footer className="footer wrap"><a className="brand" href="#"><span>GTT</span> ACCOUNTING</a><p>© {new Date().getFullYear()} GTT Accounting. All rights reserved.</p><small>Development preview. Features and integrations are subject to implementation and verification.</small></footer>
     </main>
   );
