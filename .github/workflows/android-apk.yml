@@ -30,6 +30,8 @@ jobs:
           cache: true
       - name: Generate Android project files
         run: flutter create . --platforms=android --org=com.gtt.accounting --project-name=gtt_accounting
+      - name: Set Android app label
+        run: sed -i 's/android:label="gtt_accounting"/android:label="Ledgerly"/' android/app/src/main/AndroidManifest.xml
       - name: Install dependencies
         run: flutter pub get
       - name: Run static analysis
