@@ -6,8 +6,8 @@ from sqlalchemy import func
 from .config import settings
 from .db import Base, engine, get_db
 from .deps import current_user
-from .models import Account, AuditEvent, Company, JournalEntry, JournalLine, User
-from .schemas import AccountOut, JournalIn, JournalOut, RegisterIn, TokenOut
+from .models import Account, AuditEvent, Company, Contact, JournalEntry, JournalLine, SalesInvoice, SalesInvoiceLine, User
+from .schemas import AccountOut, ContactCreate, ContactOut, JournalIn, JournalOut, RegisterIn, SalesInvoiceCreate, SalesInvoiceOut, TokenOut
 from .security import hash_password, make_token, verify_password
 
 app = FastAPI(
@@ -190,3 +190,85 @@ def trial_balance(user: User = Depends(current_user), db: Session = Depends(get_
     return {"currency": db.query(Company.base_currency).filter(Company.id == user.company_id).scalar(),
             "accounts": items, "total_debit": str(total_debit),
             "total_credit": str(total_credit), "balanced": total_debit == total_credit}
+
+
+@app.post("/contacts", response_model=ContactOut, status_code=201, tags=["Contacts"])
+def create_contact(payload: ContactCreate, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    contact = Contact(company_id=user.company_id, **payload.model_dump())
+    db.add(contact)
+    db.flush()
+    db.add(AuditEvent(company_id=user.company_id, actor_id=user.id, action="contact.created",
+                      entity_type="contact", entity_id=str(contact.id), detail=f"Created {contact.kind} contact"))
+    db.commit()
+    db.refresh(contact)
+    return contact
+
+
+@app.get("/contacts", response_model=list[ContactOut], tags=["Contacts"])
+def list_contacts(user: User = Depends(current_user), db: Session = Depends(get_db),
+                  kind: str | None = None, limit: int = 100, offset: int = 0):
+    if limit < 1 or limit > 500 or offset < 0:
+        raise HTTPException(status_code=400, detail="Invalid pagination")
+    query = db.query(Contact).filter(Contact.company_id == user.company_id, Contact.is_active.is_(True))
+    if kind:
+        if kind not in {"customer", "supplier", "both"}:
+            raise HTTPException(status_code=400, detail="Invalid contact kind")
+        query = query.filter(Contact.kind == kind)
+    return query.order_by(Contact.name).offset(offset).limit(limit).all()
+
+
+@app.post("/sales-invoices", response_model=SalesInvoiceOut, status_code=201, tags=["Sales"])
+def create_sales_invoice(payload: SalesInvoiceCreate, user: User = Depends(current_user),
+                         db: Session = Depends(get_db)):
+    contact = db.query(Contact).filter(
+        Contact.id == payload.contact_id, Contact.company_id == user.company_id,
+        Contact.is_active.is_(True), Contact.kind.in_(["customer", "both"])
+    ).first()
+    if not contact:
+        raise HTTPException(status_code=400, detail="Customer does not exist in this company")
+    company = db.query(Company).filter(Company.id == user.company_id).first()
+    if payload.currency != company.base_currency:
+        raise HTTPException(status_code=400, detail="Invoice currency must match company base currency")
+    if db.query(SalesInvoice).filter(
+        SalesInvoice.company_id == user.company_id,
+        SalesInvoice.invoice_number == payload.invoice_number
+    ).first():
+        raise HTTPException(status_code=409, detail="Invoice number already exists")
+    from decimal import Decimal, ROUND_HALF_UP
+    money = lambda value: value.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    prepared = []
+    subtotal = Decimal("0")
+    tax_total = Decimal("0")
+    for line in payload.lines:
+        base = money(line.quantity * line.unit_price)
+        tax = money(base * line.tax_rate / Decimal("100"))
+        subtotal += base
+        tax_total += tax
+        prepared.append(SalesInvoiceLine(
+            description=line.description, quantity=line.quantity, unit_price=line.unit_price,
+            tax_rate=line.tax_rate, line_subtotal=base, line_tax=tax
+        ))
+    invoice = SalesInvoice(
+        company_id=user.company_id, contact_id=contact.id,
+        invoice_number=payload.invoice_number, due_date=payload.due_date,
+        currency=payload.currency, status="draft",
+        subtotal=money(subtotal), tax_total=money(tax_total),
+        total=money(subtotal + tax_total), created_by=user.id, lines=prepared
+    )
+    db.add(invoice)
+    db.flush()
+    db.add(AuditEvent(company_id=user.company_id, actor_id=user.id, action="sales_invoice.draft_created",
+                      entity_type="sales_invoice", entity_id=str(invoice.id),
+                      detail=f"Created draft invoice {invoice.invoice_number}"))
+    db.commit()
+    db.refresh(invoice)
+    return invoice
+
+
+@app.get("/sales-invoices", response_model=list[SalesInvoiceOut], tags=["Sales"])
+def list_sales_invoices(user: User = Depends(current_user), db: Session = Depends(get_db),
+                        limit: int = 100, offset: int = 0):
+    if limit < 1 or limit > 500 or offset < 0:
+        raise HTTPException(status_code=400, detail="Invalid pagination")
+    return (db.query(SalesInvoice).filter(SalesInvoice.company_id == user.company_id)
+            .order_by(SalesInvoice.created_at.desc()).offset(offset).limit(limit).all())
