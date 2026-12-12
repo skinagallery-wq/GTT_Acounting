@@ -2,6 +2,7 @@ from fastapi import Depends, FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.security import OAuth2PasswordRequestForm
 from sqlalchemy.orm import Session, joinedload
+from sqlalchemy import func
 from .config import settings
 from .db import Base, engine, get_db
 from .deps import current_user
@@ -156,3 +157,36 @@ def audit(user: User = Depends(current_user), db: Session = Depends(get_db), lim
     return [{"id": row.id, "action": row.action, "entity_type": row.entity_type,
              "entity_id": row.entity_id, "detail": row.detail, "created_at": row.created_at}
             for row in rows]
+
+
+@app.get("/reports/trial-balance", tags=["Reports"])
+def trial_balance(user: User = Depends(current_user), db: Session = Depends(get_db)):
+    rows = (db.query(
+                Account.id, Account.code, Account.name, Account.account_type,
+                func.coalesce(func.sum(JournalLine.debit), 0).label("debit_total"),
+                func.coalesce(func.sum(JournalLine.credit), 0).label("credit_total"),
+            )
+            .outerjoin(JournalLine, JournalLine.account_id == Account.id)
+            .outerjoin(JournalEntry, JournalEntry.id == JournalLine.entry_id)
+            .filter(Account.company_id == user.company_id, Account.is_active.is_(True))
+            .filter((JournalEntry.id.is_(None)) | ((JournalEntry.company_id == user.company_id) & (JournalEntry.status == "posted")))
+            .group_by(Account.id, Account.code, Account.name, Account.account_type)
+            .order_by(Account.code).all())
+    items = []
+    total_debit = 0
+    total_credit = 0
+    for row in rows:
+        debit = row.debit_total
+        credit = row.credit_total
+        net_debit = max(debit - credit, 0)
+        net_credit = max(credit - debit, 0)
+        total_debit += net_debit
+        total_credit += net_credit
+        items.append({
+            "account_id": row.id, "code": row.code, "name": row.name,
+            "account_type": row.account_type, "debit": str(net_debit),
+            "credit": str(net_credit),
+        })
+    return {"currency": db.query(Company.base_currency).filter(Company.id == user.company_id).scalar(),
+            "accounts": items, "total_debit": str(total_debit),
+            "total_credit": str(total_credit), "balanced": total_debit == total_credit}
