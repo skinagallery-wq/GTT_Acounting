@@ -1,48 +1,158 @@
-"""Initial API foundation. Production authentication and persistence are release blockers."""
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic_settings import BaseSettings, SettingsConfigDict
-from app.accounting import JournalEntryInput
+from fastapi.security import OAuth2PasswordRequestForm
+from sqlalchemy.orm import Session, joinedload
+from .config import settings
+from .db import Base, engine, get_db
+from .deps import current_user
+from .models import Account, AuditEvent, Company, JournalEntry, JournalLine, User
+from .schemas import AccountOut, JournalIn, JournalOut, RegisterIn, TokenOut
+from .security import hash_password, make_token, verify_password
 
-
-class Settings(BaseSettings):
-    app_env: str = "development"
-    cors_origins: str = "http://localhost:3000"
-    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
-
-
-settings = Settings()
 app = FastAPI(
-    title="GTT Accounting API",
-    description="Bilingual, multi-company accounting platform API foundation.",
-    version="0.1.0",
+    title="Ledgerly Accounting API",
+    description="Company-scoped accounting API foundation. Not a certified tax or statutory filing system.",
+    version="0.2.0",
     docs_url="/docs" if settings.app_env != "production" else None,
     redoc_url=None,
 )
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=[origin.strip() for origin in settings.cors_origins.split(",") if origin.strip()],
-    allow_credentials=True,
-    allow_methods=["GET", "POST"],
-    allow_headers=["Authorization", "Content-Type"],
-)
+if settings.cors_origin_list:
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=settings.cors_origin_list,
+        allow_credentials=True,
+        allow_methods=["GET", "POST"],
+        allow_headers=["Authorization", "Content-Type"],
+    )
 
+@app.on_event("startup")
+def startup():
+    # Convenient local bootstrap only. Production must use reviewed, versioned migrations.
+    if settings.app_env == "development":
+        Base.metadata.create_all(bind=engine)
 
 @app.get("/health", tags=["Operations"])
 def health():
-    return {"status": "ok", "service": "gtt-accounting-api", "version": "0.1.0"}
+    return {"status": "ok", "service": "ledgerly-api", "version": "0.2.0"}
 
+@app.post("/auth/register", response_model=TokenOut, status_code=201, tags=["Identity"])
+def register(payload: RegisterIn, db: Session = Depends(get_db)):
+    email = str(payload.email).lower()
+    if db.query(User).filter(User.email == email).first():
+        raise HTTPException(status_code=409, detail="Email is already registered")
+    company = Company(name=payload.company_name.strip(), base_currency=payload.currency)
+    db.add(company)
+    db.flush()
+    user = User(company_id=company.id, email=email, password_hash=hash_password(payload.password), role="owner")
+    db.add(user)
+    db.flush()
+    seed = [
+        ("1000", "Cash", "asset"),
+        ("1100", "Accounts receivable", "asset"),
+        ("2000", "Accounts payable", "liability"),
+        ("3000", "Owner equity", "equity"),
+        ("4000", "Sales revenue", "revenue"),
+        ("5000", "Operating expenses", "expense"),
+    ]
+    db.add_all([Account(company_id=company.id, code=code, name=name, account_type=kind) for code, name, kind in seed])
+    db.add(AuditEvent(company_id=company.id, actor_id=user.id, action="company.registered",
+                      entity_type="company", entity_id=str(company.id), detail="Initial company created"))
+    db.commit()
+    return TokenOut(access_token=make_token(user.id, company.id, user.role))
 
-@app.post("/v1/accounting/validate-entry", tags=["Accounting"])
-def validate_entry(entry: JournalEntryInput):
-    """Validate a draft entry only; this endpoint does not persist or post it."""
-    debit_total = sum((line.debit for line in entry.lines), start=0)
-    credit_total = sum((line.credit for line in entry.lines), start=0)
-    return {
-        "valid": True,
-        "status": "draft_validated",
-        "currency": entry.currency,
-        "total_debit": str(debit_total),
-        "total_credit": str(credit_total),
-        "message": "Balanced draft. No ledger posting has occurred.",
-    }
+@app.post("/auth/login", response_model=TokenOut, tags=["Identity"])
+def login(form: OAuth2PasswordRequestForm = Depends(), db: Session = Depends(get_db)):
+    user = db.query(User).filter(User.email == form.username.lower()).first()
+    if not user or not user.is_active or not verify_password(form.password, user.password_hash):
+        raise HTTPException(status_code=401, detail="Incorrect email or password",
+                            headers={"WWW-Authenticate": "Bearer"})
+    return TokenOut(access_token=make_token(user.id, user.company_id, user.role))
+
+@app.get("/me", tags=["Identity"])
+def me(user: User = Depends(current_user), db: Session = Depends(get_db)):
+    company = db.query(Company).filter(Company.id == user.company_id).first()
+    return {"id": user.id, "email": user.email, "role": user.role,
+            "company": company.name, "currency": company.base_currency}
+
+@app.get("/accounts", response_model=list[AccountOut], tags=["Accounting"])
+def accounts(user: User = Depends(current_user), db: Session = Depends(get_db)):
+    return (db.query(Account)
+            .filter(Account.company_id == user.company_id, Account.is_active.is_(True))
+            .order_by(Account.code).all())
+
+@app.post("/journal-entries", response_model=JournalOut, status_code=201, tags=["Accounting"])
+def create_journal(payload: JournalIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    account_ids = {line.account_id for line in payload.lines}
+    owned = (db.query(Account.id)
+             .filter(Account.company_id == user.company_id, Account.id.in_(account_ids), Account.is_active.is_(True))
+             .all())
+    if len(owned) != len(account_ids):
+        raise HTTPException(status_code=400, detail="One or more accounts do not belong to this company")
+    company = db.query(Company).filter(Company.id == user.company_id).first()
+    if payload.currency != company.base_currency:
+        raise HTTPException(status_code=400, detail="Only the company's base currency is enabled in this API version")
+    if db.query(JournalEntry).filter(JournalEntry.company_id == user.company_id,
+                                     JournalEntry.reference == payload.reference).first():
+        raise HTTPException(status_code=409, detail="This journal reference already exists")
+    entry = JournalEntry(company_id=user.company_id, reference=payload.reference,
+                         description=payload.description, currency=payload.currency,
+                         status="posted", created_by=user.id)
+    entry.lines = [JournalLine(account_id=line.account_id, debit=line.debit,
+                               credit=line.credit, memo=line.memo) for line in payload.lines]
+    db.add(entry)
+    db.flush()
+    db.add(AuditEvent(company_id=user.company_id, actor_id=user.id, action="journal.posted",
+                      entity_type="journal_entry", entity_id=str(entry.id),
+                      detail=f"Posted balanced entry {entry.reference}"))
+    db.commit()
+    db.refresh(entry)
+    return entry
+
+@app.get("/journal-entries", response_model=list[JournalOut], tags=["Accounting"])
+def list_journals(user: User = Depends(current_user), db: Session = Depends(get_db),
+                  limit: int = 100, offset: int = 0):
+    if limit < 1 or limit > 500 or offset < 0:
+        raise HTTPException(status_code=400, detail="Invalid pagination")
+    return (db.query(JournalEntry)
+            .filter(JournalEntry.company_id == user.company_id)
+            .order_by(JournalEntry.created_at.desc())
+            .offset(offset).limit(limit).all())
+
+@app.post("/journal-entries/{entry_id}/reverse", response_model=JournalOut,
+          status_code=201, tags=["Accounting"])
+def reverse_journal(entry_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    original = (db.query(JournalEntry).options(joinedload(JournalEntry.lines))
+                .filter(JournalEntry.id == entry_id, JournalEntry.company_id == user.company_id).first())
+    if not original:
+        raise HTTPException(status_code=404, detail="Journal entry not found")
+    if original.status != "posted":
+        raise HTTPException(status_code=409, detail="Only posted entries can be reversed")
+    reversal = JournalEntry(
+        company_id=user.company_id, reference=f"REV-{original.reference}"[:40],
+        description=f"Reversal of {original.reference}", currency=original.currency,
+        status="posted", created_by=user.id,
+    )
+    reversal.lines = [
+        JournalLine(account_id=line.account_id, debit=line.credit, credit=line.debit,
+                    memo=f"Reversal: {line.memo}"[:250])
+        for line in original.lines
+    ]
+    original.status = "reversed"
+    db.add(reversal)
+    db.flush()
+    db.add(AuditEvent(company_id=user.company_id, actor_id=user.id, action="journal.reversed",
+                      entity_type="journal_entry", entity_id=str(original.id),
+                      detail=f"Reversed by entry {reversal.id}"))
+    db.commit()
+    db.refresh(reversal)
+    return reversal
+
+@app.get("/audit", tags=["Audit"])
+def audit(user: User = Depends(current_user), db: Session = Depends(get_db), limit: int = 100):
+    if limit < 1 or limit > 500:
+        raise HTTPException(status_code=400, detail="Invalid limit")
+    rows = (db.query(AuditEvent).filter(AuditEvent.company_id == user.company_id)
+            .order_by(AuditEvent.created_at.desc()).limit(limit).all())
+    return [{"id": row.id, "action": row.action, "entity_type": row.entity_type,
+             "entity_id": row.entity_id, "detail": row.detail, "created_at": row.created_at}
+            for row in rows]
