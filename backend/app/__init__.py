@@ -1,0 +1,1 @@
+"""GTT Accounting backend package."""
