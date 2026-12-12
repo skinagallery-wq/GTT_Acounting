@@ -53,7 +53,7 @@ class JournalLine(Base):
     entry_id: Mapped[int] = mapped_column(ForeignKey("journal_entries.id", ondelete="CASCADE"), index=True)
     account_id: Mapped[int] = mapped_column(ForeignKey("accounts.id"))
     debit: Mapped[Decimal] = mapped_column(Numeric(18, 2), default=0)
-    credit: Mapped[object] = mapped_column(Numeric(18, 2), default=0)
+    credit: Mapped[Decimal] = mapped_column(Numeric(18, 2), default=0)
     memo: Mapped[str] = mapped_column(String(250), default="")
 
 class AuditEvent(Base):
